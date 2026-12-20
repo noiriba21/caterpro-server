@@ -16,6 +16,13 @@ app.get("/", (req, res) => {
   res.send("CaterPro server running");
 });
 
+app.use("/api/categories", require("./routes/categories"));
+app.use("/api/packages", require("./routes/packages"));
+
+app.use((req, res) => {
+  res.status(404).json({ message: "Route not found" });
+});
+
 if (!process.env.VERCEL) {
   app.listen(process.env.PORT || 5000, () => {
     console.log("Server running on port", process.env.PORT || 5000);
