@@ -58,7 +58,23 @@ router.get("/:id", async (req, res) => {
       .collection("packages")
       .findOne({ _id: new ObjectId(req.params.id), status: "active" });
     if (!pkg) return res.status(404).json({ message: "Package not found" });
-    res.json(pkg);
+       let manager = null;
+    if (ObjectId.isValid(pkg.managerId)) {
+      const u = await db
+        .collection("user")
+        .findOne({ _id: new ObjectId(pkg.managerId) });
+      if (u) {
+        manager = {
+          name: u.name,
+          businessName: u.businessName || pkg.businessName,
+          businessDescription: u.businessDescription || "",
+          businessImage: u.businessImage || u.image || "",
+          businessPhone: u.businessPhone || u.phone || "",
+          businessAddress: u.businessAddress || "",
+        };
+      }
+    }
+    res.json({ ...pkg, manager });
   } catch (err) {
     res.status(500).json({ message: "Failed to load package" });
   }
