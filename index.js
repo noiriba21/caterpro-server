@@ -24,6 +24,7 @@ app.use("/api/contact", require("./routes/contact"));
 app.use("/api/bookings", require("./routes/bookings"));
 app.use("/api/stats", require("./routes/stats"));
 app.use("/api/manager/packages", require("./routes/manager-packages"));
+app.use("/api/manager", require("./routes/manager"));
 app.use((req, res) => {
   res.status(404).json({ message: "Route not found" });
 });
