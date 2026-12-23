@@ -90,39 +90,46 @@ ${HOW_IT_WORKS}
 CATALOG (JSON):
 ${JSON.stringify(catalog)}`;
 
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": process.env.GEMINI_API_KEY,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
-          generationConfig: { maxOutputTokens: 1500 },
-        }),
+    let reply = "";
+    for (const model of [MODEL, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
+            generationConfig: { maxOutputTokens: 1500 },
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const data = await r.json();
+        reply = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+        if (r.ok && reply) break;
+        reply = "";
+        console.error("gemini error:", model, r.status, data.error?.message);
+      } catch (e) {
+        console.error("gemini error:", model, e.message);
       }
-    );
-    const data = await resp.json().catch(() => ({}));
-
-    if (!resp.ok) {
-      console.error("gemini error:", resp.status, JSON.stringify(data).slice(0, 400));
-      return res.status(resp.status === 429 ? 429 : 502).json({
-        message:
-          resp.status === 429
-            ? "The assistant is busy right now. Please try again in a minute."
-            : "The assistant is unavailable right now. Please try again later.",
-      });
     }
 
-    const reply = (data.candidates?.[0]?.content?.parts || [])
-      .map((p) => p.text || "")
-      .join("")
-      .trim();
+    // Backup answer from the database when every model is busy
     if (!reply) {
-      return res.status(502).json({ message: "The assistant could not answer. Please rephrase your question." });
+      const q = messages[messages.length - 1].text
+        .replace(/[\u09E6-\u09EF]/g, (d) => d.charCodeAt(0) - 0x09e6)
+        .replace(/,/g, "");
+      const nums = (q.match(/\d+/g) || []).map(Number).sort((a, b) => a - b);
+      const guests = nums[0];
+      const budget = nums.length > 1 ? nums[nums.length - 1] : Infinity;
+      const list = catalog
+        .filter((p) => !guests || (p.minGuests <= guests && p.pricePerPersonBDT * guests <= budget))
+        .sort((a, b) => a.pricePerPersonBDT - b.pricePerPersonBDT)
+        .slice(0, 3)
+        .map((p) => `- [${p.name}](/packages/${p.id}): BDT ${p.pricePerPersonBDT}/person` + (guests ? `, total BDT ${p.pricePerPersonBDT * guests}` : `, min ${p.minGuests} guests`));
+
+      if (/pay/i.test(q)) reply = "You pay the full amount online by card after the event is completed. No advance is needed.";
+      else if (list.length) reply = `Here are some packages for you:\n${list.join("\n")}`;
+      else reply = "No package matches that guest count and budget. Try a different budget.";
     }
     res.json({ reply });
   } catch (err) {
